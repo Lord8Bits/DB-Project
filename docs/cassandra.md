@@ -1,3 +1,5 @@
+> **Note (unified project):** this document was written for the standalone module. Files now live in `backend/app/` (code), `db/` (schemas/config) and `backend/tests/`; the module is started by the root `docker-compose.yml`. See `CHANGES.md` for what changed.
+
 # YouTube Cassandra Module
 
 Python + FastAPI implementation of the Cassandra responsibilities in Presentation 3:
