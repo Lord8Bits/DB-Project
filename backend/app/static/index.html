@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DBTube – Data Layer Demo</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/"><span class="logo">▶</span> DBTube</a>
+    <form id="search-form" class="search">
+      <input id="search-input" type="search" placeholder="Search videos (MySQL FULLTEXT, scatter query)" autocomplete="off">
+      <button type="submit">Search</button>
+    </form>
+    <div class="acting">
+      <label for="user-select">Acting as</label>
+      <select id="user-select"></select>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar">
+      <a href="#/" data-nav="home">🏠 Home / Trending</a>
+      <a href="#/channels" data-nav="channels">📺 Channels</a>
+      <a href="#/history" data-nav="history">🕘 History <small>Cassandra</small></a>
+      <a href="#/liked" data-nav="liked">👍 Liked videos <small>Vitess</small></a>
+      <a href="#/me" data-nav="me">👤 My profile</a>
+      <a href="#/upload" data-nav="upload">⬆️ Upload</a>
+      <a href="#/lab" data-nav="lab" class="lab-link">🧪 Lab (proofs)</a>
+      <div class="legend">
+        <div><span class="dot vitess"></span> Vitess / MySQL</div>
+        <div><span class="dot redis"></span> Redis</div>
+        <div><span class="dot cassandra"></span> Cassandra</div>
+      </div>
+    </nav>
+    <main id="view"><p class="muted">Loading…</p></main>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

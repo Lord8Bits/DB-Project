@@ -1,0 +1,95 @@
+# One command starts the whole YouTube replica:
+#     docker compose up -d --build
+#     docker compose exec app python -m scripts.seed      (first time only)
+#     open http://localhost:8000
+#
+#   vitess     MySQL 8.4 behind VTGate. 2 keyspaces: yt_core (unsharded),
+#              yt_videos (2 shards: -80, 80-). Schema + VSchema are loaded
+#              automatically from ./db/vitess/<keyspace>/ at start-up.
+#   redis      cache, live counters, write-behind queue
+#   cassandra  comments, replies, comment likes, watch history
+#   app        FastAPI backend + web UI (port 8000)
+services:
+  vitess:
+    image: vitess/vttestserver:mysql84
+    container_name: yt-vitess
+    environment:
+      PORT: "15000"                 # web UI 15000, MySQL protocol = PORT+3 = 15003
+      KEYSPACES: "yt_core,yt_videos"
+      NUM_SHARDS: "1,2"
+      MYSQL_BIND_HOST: "0.0.0.0"
+      VTCOMBO_BIND_HOST: "0.0.0.0"
+      FOREIGN_KEY_MODE: "allow"     # MySQL enforces FKs inside each shard
+      ENABLE_DIRECT_DDL: "true"     # CREATE/DROP INDEX through VTGate
+      PLANNER_VERSION: "gen4"
+    volumes:
+      - ./db/vitess:/vt/schema:ro   # yt_core/ and yt_videos/: *.sql + vschema.json
+    ports:
+      - "15000:15000"               # Vitess status page: http://localhost:15000
+      - "15003:15003"               # VTGate (any MySQL client: root, no password)
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -P 15003 -u root -e 'SELECT COUNT(*) FROM yt_videos.videos' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+
+  redis:
+    image: redis:7.4
+    container_name: yt-redis
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - ./db/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  cassandra:
+    image: cassandra:5.0
+    container_name: yt-cassandra
+    environment:
+      CASSANDRA_CLUSTER_NAME: youtube-demo
+      CASSANDRA_DC: datacenter1
+      MAX_HEAP_SIZE: 1G
+      HEAP_NEWSIZE: 256M
+    volumes:
+      - cassandra-data:/var/lib/cassandra
+    ports:
+      - "9042:9042"
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'DESCRIBE KEYSPACES' 127.0.0.1 9042"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+
+  app:
+    build: ./backend
+    container_name: yt-app
+    environment:
+      VITESS_HOST: vitess
+      VITESS_PORT: "15003"
+      REDIS_URL: redis://redis:6379/0
+      CASSANDRA_HOSTS: cassandra
+      CASSANDRA_SCHEMA_FILE: /schema/cassandra/schema.cql
+    volumes:
+      - ./db:/schema:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      vitess:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      cassandra:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  cassandra-data:

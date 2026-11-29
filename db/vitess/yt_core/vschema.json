@@ -1,0 +1,15 @@
+{
+  "sharded": false,
+  "tables": {
+    "users": {},
+    "channels": {},
+    "categories": {},
+    "tags": {},
+    "subscriptions": {},
+    "playlists": {},
+    "playlist_videos": {},
+    "video_seq": {
+      "type": "sequence"
+    }
+  }
+}
