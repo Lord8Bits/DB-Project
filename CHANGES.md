@@ -124,6 +124,32 @@ Vitess can use for `WHERE channel_id = ?`. `video_tags` and `ratings` use the sa
 | `backend/pytest.ini`, `.gitignore`, `.gitattributes`, `.env.example` | tooling |
 | `README.md`, `CHANGES.md` | documentation |
 
-## 8. Verification
+## 8. Bugs found and fixed while running the real stack (29 Nov 2026)
 
-See the section "Test results" at the end of this file (filled after running the stack).
+| # | Bug | Fix |
+|---|---|---|
+| B1 | Seed added the same tag twice to a video ("SQL" and "sql" became the same tag id) → duplicate key; Vitess rolled back the partial multi-shard INSERT | `scripts/seed.py` dedupes on tag id |
+| B2 | Seed read all 20,000 videos back through VTGate → `Row count exceeded 10000` (Vitess protects itself against huge non-streaming results) | Channel totals computed in Python from the values just written |
+| B3 | `pytest.ini` not copied into the Docker image → tests could not import `app` | `backend/Dockerfile` copies it |
+| B4 | Ratings too concentrated on a few videos (137k instead of ~300k after dedup) | popularity weight capped for ratings |
+| B5 | Routing demo for `channel_id` used the biggest channel, whose videos are on both shards, so it did not show the lookup benefit | uses a 1-video channel |
+| B6 | Cassandra driver warnings at start-up (protocol downgrade, no load-balancing policy) | `protocol_version=5`, `TokenAwarePolicy(DCAwareRoundRobinPolicy)` |
+
+## 9. Test results (Docker Desktop 29.9.3, Vitess 25 vttestserver / MySQL 8.4, Redis 7.4, Cassandra 5.0)
+
+* Stack start: Vitess healthy in ~20 s, Cassandra ~50 s; schema + VSchema loaded automatically.
+* Seed: 89 s → 5,000 users, 800 channels, 20,000 videos, 298,861 ratings, 37,801
+  subscriptions, 1,184 playlists, 20,000 comments, 6,000 replies, 15,000 comment likes,
+  50,000 history events.
+* `pytest`: **38 passed** (20 unit tests + 18 end-to-end tests against the live databases).
+* Lab measurements:
+  * index benchmark: 45.8 ms → 0.9 ms (**~50×**), EXPLAIN `ALL` (150k rows, filesort) → `ref` on `idx_ratings_user`;
+  * cache benchmark: Vitess ~4.5 ms → Redis hit ~0.2 ms (**18–30×**), 0 DB reads on hits;
+  * routing: `video_id` → 1 shard; `channel_id` → lookup table + 1 shard; search/trending → 2 shards (scatter);
+  * shards: 9,958 / 10,043 videos, 150,758 / 148,104 ratings (balanced);
+  * integrity: FK (both keyspaces), CHECK and transaction rollback all rejected by MySQL.
+* Web UI checked in a browser: trending (Redis hit/miss badge), watch page (view counted
+  after 5 s, like 66→67, subscribe 39→40, comment posted to Cassandra), Lab cards.
+
+Note: the end-to-end tests write a little data (an "E2E upload" video, a few views and
+likes). Run `python -m scripts.seed --reset` before the real demo.

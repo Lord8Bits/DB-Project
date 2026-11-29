@@ -176,9 +176,10 @@ def main() -> None:
         videos.append((vid, ch, cat, title[:255], fake.paragraph(nb_sentences=3),
                        random.randint(30, 3600), f"https://picsum.photos/seed/yt{vid}/320/180",
                        views, random_date(channel_created[ch], NOW)))
-        for t in set(random.sample(words, k=min(2, len(words))) +
-                     [random.choice(tag_names)]):
-            video_tags.append((vid, tag_id[t.lower()]))
+        # dedupe on the tag id (names are lower-cased: "SQL" and "sql" are one tag)
+        for tid in {tag_id[t.lower()] for t in
+                    random.sample(words, k=min(2, len(words))) + [random.choice(tag_names)]}:
+            video_tags.append((vid, tid))
     batched_insert("yt_videos.videos", ["video_id", "channel_id", "category_id", "video_name",
                                         "description", "vid_length", "thumbnail", "view_cnt",
                                         "upload_date"], videos, batch=500)
@@ -188,7 +189,10 @@ def main() -> None:
 
     log(f"~{n_ratings} ratings (likes / dislikes), weighted by popularity")
     pairs = set()
-    chosen_videos = random.choices(video_ids, weights=popularity, k=n_ratings)
+    # popularity is capped for ratings: with the raw heavy tail most draws hit
+    # the same few videos and become duplicate (video, user) pairs.
+    chosen_videos = random.choices(video_ids, weights=[min(p, 20) for p in popularity],
+                                   k=n_ratings)
     chosen_users = random.choices(range(1, n_users + 1), k=n_ratings)
     ratings = []
     for vid, uid in zip(chosen_videos, chosen_users):
@@ -204,10 +208,12 @@ def main() -> None:
     for vid, _, kind, _ in ratings:
         if kind == "like":
             likes_per_video[vid] = likes_per_video.get(vid, 0) + 1
+    views_now = {vid: info[7] for vid, info in video_info.items()}
     with vitess.conn() as c, c.cursor() as cur:
         upd = []
         for vid, n in likes_per_video.items():
-            upd.append((n, max(video_info[vid][7], n * 3), vid))   # views >= likes
+            views_now[vid] = max(video_info[vid][7], n * 3)        # views >= likes
+            upd.append((n, views_now[vid], vid))
         for i in range(0, len(upd), 1000):
             cur.executemany("UPDATE yt_videos.videos SET like_cnt = %s, view_cnt = %s "
                             "WHERE video_id = %s", upd[i:i + 1000])
@@ -228,10 +234,10 @@ def main() -> None:
         cur.execute("UPDATE yt_core.channels c SET "
                     "subscribe_cnt = (SELECT COUNT(*) FROM yt_core.subscriptions s "
                     "WHERE s.channel_id = c.channel_id)")
-    # video_cnt / total_view_cnt: aggregate in Python (data lives on 2 shards)
+    # video_cnt / total_view_cnt: aggregated in Python from the values we
+    # just wrote (reading 20k rows back through VTGate would hit its 10,000-row
+    # limit for non-streaming queries).
     per_channel: dict[int, list[int]] = {}
-    views_now = {r["video_id"]: r["view_cnt"] for r in
-                 vitess.query("SELECT video_id, view_cnt FROM yt_videos.videos")}
     for vid, info in video_info.items():
         agg = per_channel.setdefault(info[1], [0, 0])
         agg[0] += 1

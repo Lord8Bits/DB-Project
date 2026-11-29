@@ -10,6 +10,7 @@ import logging
 import time
 
 from cassandra.cluster import Cluster
+from cassandra.policies import DCAwareRoundRobinPolicy, TokenAwarePolicy
 from cassandra.query import dict_factory
 
 from .config import settings
@@ -33,8 +34,12 @@ class CassandraDB:
         last = None
         for _ in range(attempts):
             try:
-                self.cluster = Cluster(contact_points=settings.cassandra_contact_points,
-                                       port=settings.cassandra_port)
+                self.cluster = Cluster(
+                    contact_points=settings.cassandra_contact_points,
+                    port=settings.cassandra_port,
+                    protocol_version=5,                 # Cassandra 5 native protocol
+                    load_balancing_policy=TokenAwarePolicy(
+                        DCAwareRoundRobinPolicy(local_dc="datacenter1")))
                 self.session = self.cluster.connect()
                 for statement in load_schema_statements():
                     self.session.execute(statement)

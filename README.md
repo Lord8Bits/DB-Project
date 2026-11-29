@@ -44,8 +44,8 @@ docker compose ps
 ```
 
 Fill the databases with mock data (Faker): about 5,000 users, 800 channels,
-20,000 videos, ~290,000 ratings, 40,000 subscriptions, 20,000 comments and 50,000
-history events. It takes 1–3 minutes:
+20,000 videos, ~300,000 ratings, 40,000 subscriptions, 20,000 comments and 50,000
+history events. It takes about 1.5 minutes:
 
 ```powershell
 docker compose exec app python -m scripts.seed
@@ -61,7 +61,7 @@ Useful commands:
 
 ```powershell
 docker compose exec app python -m scripts.seed --reset     # wipe + re-seed
-docker compose exec app pytest -q                          # unit + end-to-end tests
+docker compose exec app pytest -q                          # unit + end-to-end tests (then re-seed with --reset before a demo)
 docker compose exec redis redis-cli                        # look at Redis keys
 docker compose exec cassandra cqlsh -k youtube_nosql       # look at Cassandra
 docker compose down          # stop (data kept in volumes)

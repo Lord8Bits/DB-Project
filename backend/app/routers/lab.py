@@ -135,7 +135,14 @@ def routing(example: str = Query("by_video_id", enum=list(ROUTING_EXAMPLES))):
     if sample is None:
         raise HTTPException(400, "no data: run the seed script first")
     label, template = ROUTING_EXAMPLES[example]
-    sql = template.format(vid=sample["video_id"], cid=sample["channel_id"])
+    cid = sample["channel_id"]
+    if example == "by_channel_id":
+        # a small channel (1 video) shows best that the lookup vindex
+        # avoids the other shard; a big channel has videos on both shards
+        small = vitess.query_one("SELECT channel_id FROM yt_core.channels "
+                                 "WHERE video_cnt = 1 ORDER BY channel_id LIMIT 1")
+        cid = small["channel_id"] if small else cid
+    sql = template.format(vid=sample["video_id"], cid=cid)
     sent = vitess.query(f"VEXPLAIN QUERIES {sql}")
     plan_rows = vitess.query(f"VEXPLAIN PLAN {sql}")
     plan = None
