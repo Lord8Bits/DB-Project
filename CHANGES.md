@@ -153,3 +153,13 @@ Vitess can use for `WHERE channel_id = ?`. `video_tags` and `ratings` use the sa
 
 Note: the end-to-end tests write a little data (an "E2E upload" video, a few views and
 likes). Run `python -m scripts.seed --reset` before the real demo.
+
+## 10. Schema files restyled (30 Nov 2026)
+
+`db/vitess/yt_core/schema.sql`, `db/vitess/yt_videos/schema.sql` and
+`db/cassandra/schema.cql` were reformatted by the AI assistant (Claude) to match
+the team's usual SQL style (MLD header with underlined keys, 4-space indentation,
+`) ENGINE = InnoDB`, `--  ` comments, one row per line in `INSERT`s, `-- ----`
+section separators). **No table, column, key, index or row changed.** Re-verified:
+both keyspaces and the Cassandra keyspace were rebuilt from the new files, seed OK,
+`pytest` 38 passed.
