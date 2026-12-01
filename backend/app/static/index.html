@@ -3,41 +3,54 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ff2d55">
   <title>DBTube – Data Layer Demo</title>
+  <script>
+    // apply the saved theme before the first paint (no flash)
+    try { const t = JSON.parse(localStorage.getItem("theme")); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#/"><span class="logo">▶</span> DBTube</a>
-    <form id="search-form" class="search">
-      <input id="search-input" type="search" placeholder="Search videos (MySQL FULLTEXT, scatter query)" autocomplete="off">
-      <button type="submit">Search</button>
+    <a class="brand" href="#/"><span class="logo"><i data-icon="play-fill"></i></span>DBTube <small>data-layer demo</small></a>
+    <form id="search-form" class="search" role="search">
+      <i data-icon="search"></i>
+      <input id="search-input" type="search" placeholder="Search videos" autocomplete="off" aria-label="Search videos">
+      <button type="submit" class="primary">Search</button>
     </form>
-    <div class="acting">
-      <label for="user-select">Acting as</label>
-      <select id="user-select"></select>
+    <div class="top-actions">
+      <div class="acting" title="The user every action is done as">
+        <span class="avatar sm" id="me-avatar">?</span>
+        <label for="user-select" class="muted" hidden>Acting as</label>
+        <select id="user-select" aria-label="Acting as user"></select>
+      </div>
+      <button id="theme-btn" class="ghost icon-btn" type="button" aria-label="Toggle dark mode"><i data-icon="moon"></i></button>
     </div>
   </header>
 
   <div class="layout">
     <nav class="sidebar">
-      <a href="#/" data-nav="home">🏠 Home / Trending</a>
-      <a href="#/channels" data-nav="channels">📺 Channels</a>
-      <a href="#/history" data-nav="history">🕘 History <small>Cassandra</small></a>
-      <a href="#/liked" data-nav="liked">👍 Liked videos <small>Vitess</small></a>
-      <a href="#/me" data-nav="me">👤 My profile</a>
-      <a href="#/upload" data-nav="upload">⬆️ Upload</a>
-      <a href="#/lab" data-nav="lab" class="lab-link">🧪 Lab (proofs)</a>
+      <a href="#/" data-nav="home"><i data-icon="home"></i>Home</a>
+      <a href="#/channels" data-nav="channels"><i data-icon="tv"></i>Channels</a>
+      <div class="nav-label">You</div>
+      <a href="#/history" data-nav="history"><i data-icon="clock"></i>History <small>Cassandra</small></a>
+      <a href="#/liked" data-nav="liked"><i data-icon="thumb"></i>Liked videos <small>Vitess</small></a>
+      <a href="#/me" data-nav="me"><i data-icon="user"></i>My profile</a>
+      <a href="#/upload" data-nav="upload"><i data-icon="upload"></i>Upload</a>
+      <div class="nav-label">Demo</div>
+      <a href="#/lab" data-nav="lab"><i data-icon="flask"></i>Lab (proofs)</a>
       <div class="legend">
-        <div><span class="dot vitess"></span> Vitess / MySQL</div>
-        <div><span class="dot redis"></span> Redis</div>
-        <div><span class="dot cassandra"></span> Cassandra</div>
+        <b>Databases</b>
+        <div><span class="dot vitess"></span>Vitess / MySQL</div>
+        <div><span class="dot redis"></span>Redis</div>
+        <div><span class="dot cassandra"></span>Cassandra</div>
       </div>
     </nav>
-    <main id="view"><p class="muted">Loading…</p></main>
+    <main id="view"></main>
   </div>
 
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/static/app.js"></script>
 </body>
 </html>

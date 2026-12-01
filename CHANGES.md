@@ -163,3 +163,11 @@ the team's usual SQL style (MLD header with underlined keys, 4-space indentation
 section separators). **No table, column, key, index or row changed.** Re-verified:
 both keyspaces and the Cassandra keyspace were rebuilt from the new files, seed OK,
 `pytest` 38 passed.
+
+## 11. Web UI redesign (1 Dec 2026)
+
+`backend/app/static/{index.html,style.css,app.js}` redesigned by the AI assistant (the
+guide allows AI for the UI): new design tokens, light/dark toggle, inline SVG icons,
+avatars, skeleton loading, page/card/toast/like/bar/count-up animations (respecting
+`prefers-reduced-motion`), responsive phone layout. Same API calls and behaviour.
+The full prompt describing this UI is in `docs/UI_PROMPT.md`.
