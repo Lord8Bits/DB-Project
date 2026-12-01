@@ -60,6 +60,16 @@ for router in (users.router, channels.router, videos.router,
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+@app.middleware("http")
+async def no_stale_ui(request, call_next):
+    """Browsers must re-check the UI files on every load (cheap 304 if unchanged),
+    otherwise an old cached style.css/app.js is mixed with a new index.html."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(STATIC / "index.html")
