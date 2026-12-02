@@ -171,3 +171,22 @@ guide allows AI for the UI): new design tokens, light/dark toggle, inline SVG ic
 avatars, skeleton loading, page/card/toast/like/bar/count-up animations (respecting
 `prefers-reduced-motion`), responsive phone layout. Same API calls and behaviour.
 The full prompt describing this UI is in `docs/UI_PROMPT.md`.
+
+## 12. Gaps against the project guide closed (1 Dec 2026)
+
+Checked against `[DEIS] Database Systems Project Guide_vf`. Done by the AI assistant (Claude).
+
+| Guide asks | Was | Now |
+|---|---|---|
+| Index design on **video search fields** | the only timed index was `idx_ratings_user` (liked videos) | new B-tree `idx_videos_name` (`yt_videos/schema.sql`) + Lab → *Search index benchmark*: title prefix with/without the index, `LIKE '%word%'` scan vs `FULLTEXT` |
+| Sharding/partitioning to **isolate viral videos** | not demonstrated | Lab → *Viral video isolation* (`POST /api/lab/viral-simulation`): burst of views + comments on the top video, shows its single Vitess shard, Redis absorbing the writes, 0 MySQL reads, comments spread over the 4 Cassandra partitions |
+| `EXPLAIN ANALYZE` | only `EXPLAIN` | every SQL benchmark also returns the `EXPLAIN ANALYZE` tree (shown in the Lab) |
+
+Bug found by the viral test and fixed: `flush_counters` looped `SPOP` until the dirty set
+was empty, so while a hot video kept receiving views one flush pass wrote it **58 times**.
+It now only takes the ids that were dirty when the pass started (`SCARD` then `SPOP`),
+so it writes 1 UPDATE per pass (`redis_layer.py`). `VitessRepository.counter_writes`
+counts those UPDATEs for the demo.
+
+Tests: 2 new end-to-end tests (`test_search_benchmark`, `test_viral_simulation`),
+`pytest` **40 passed**. Asset version bumped to `?v=3`.

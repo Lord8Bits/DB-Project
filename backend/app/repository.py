@@ -117,6 +117,7 @@ class VitessRepository(VideoRepository):
         from . import vitess        # imported lazily: tests do not need pymysql
         self.v = vitess
         self.db_reads = 0           # shown in the cache benchmark
+        self.counter_writes = {}    # video_id -> UPDATEs written by the flusher (viral demo)
 
     def get_video(self, video_id):
         self.db_reads += 1
@@ -190,6 +191,7 @@ class VitessRepository(VideoRepository):
                     continue
                 cur.execute("UPDATE yt_videos.videos SET view_cnt = %s, like_cnt = %s "
                             "WHERE video_id = %s", (views, likes, video_id))
+                self.counter_writes[video_id] = self.counter_writes.get(video_id, 0) + 1
                 delta = int(views) - int(old["view_cnt"])
                 if delta > 0:   # counters only grow; avoid UNSIGNED underflow
                     # keep the denormalized channel total in sync

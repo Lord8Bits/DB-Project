@@ -510,13 +510,17 @@ async function lab() {
       ${labCard("lab-stats", 1, "layers", "Data volume", "", "")}
       ${labCard("lab-index", 2, "bolt", "Index benchmark", `${badge("vitess", "DROP / CREATE INDEX")}<button class="primary" data-run="index">Run</button>`,
         "“Videos liked by user X” on the <code>ratings</code> table of one shard, without then with <code>idx_ratings_user</code>.")}
-      ${labCard("lab-cache", 3, "chart", "Cache benchmark", `${badge("redis", "cache-aside")}<button class="primary" data-run="cache">Run</button>`,
+      ${labCard("lab-search", 3, "search", "Search index benchmark", `${badge("vitess", "B-tree · FULLTEXT")}<button class="primary" data-run="search">Run</button>`,
+        "Video search fields: title prefix without / with <code>idx_videos_name</code>, and word search <code>LIKE '%word%'</code> vs the <code>FULLTEXT</code> index. Plans from <code>EXPLAIN ANALYZE</code>.")}
+      ${labCard("lab-viral", 4, "bolt", "Viral video isolation", `${badge("redis", "counters")} ${badge("cassandra", "partitions")}<button class="primary" data-run="viral">Simulate</button>`,
+        "2,000 views + 200 comments hit the most viewed video: where does the load go?")}
+      ${labCard("lab-cache", 5, "chart", "Cache benchmark", `${badge("redis", "cache-aside")}<button class="primary" data-run="cache">Run</button>`,
         "Read 50 video pages: (a) Vitess only, (b) cache cold, (c) cache warm.")}
-      ${labCard("lab-routing", 4, "route", "Vitess query routing", `<select id="routing-ex"></select><button class="primary" data-run="routing">Explain</button>`,
+      ${labCard("lab-routing", 6, "route", "Vitess query routing", `<select id="routing-ex"></select><button class="primary" data-run="routing">Explain</button>`,
         "<code>VEXPLAIN QUERIES</code>: the exact queries VTGate sent, and to which shard.")}
-      ${labCard("lab-shards", 5, "grid", "Shard distribution", `<button data-run="shards">Refresh</button>`, "")}
-      ${labCard("lab-integrity", 6, "shield", "Integrity & ACID", `${badge("vitess", "FK · CHECK · ROLLBACK")}<button class="primary" data-run="integrity">Run</button>`, "")}
-      ${labCard("lab-redis", 7, "layers", "Redis inspector", `<input id="redis-vid" placeholder="video id" size="8"><button data-run="redis">Inspect</button><button data-run="flush">Flush now</button>`,
+      ${labCard("lab-shards", 7, "grid", "Shard distribution", `<button data-run="shards">Refresh</button>`, "")}
+      ${labCard("lab-integrity", 8, "shield", "Integrity & ACID", `${badge("vitess", "FK · CHECK · ROLLBACK")}<button class="primary" data-run="integrity">Run</button>`, "")}
+      ${labCard("lab-redis", 9, "layers", "Redis inspector", `<input id="redis-vid" placeholder="video id" size="8"><button data-run="redis">Inspect</button><button data-run="flush">Flush now</button>`,
         "Keys of one video, the write-behind queue, and what MySQL has persisted.")}
     </div>`;
   $("#lab-health .out").innerHTML = $("#lab-stats .out").innerHTML = `<div class="skel line"></div><div class="skel line w60"></div><div class="skel line w40"></div>`;
@@ -559,6 +563,10 @@ function bars(items, unit = "ms") {
     <span class="num">${i.v} ${unit}</span></div>`).join("")}</div>`;
 }
 
+function analyze(title, res) {
+  return res.explain_analyze ? `<details><summary class="muted">${esc(title)}</summary><pre>${esc(res.explain_analyze)}</pre></details>` : "";
+}
+
 function renderRouting(r) {
   $("#lab-routing .out").innerHTML = `<p><b>${esc(r.label)}</b></p><pre>${esc(r.sql)}</pre>
     <p>Shards touched: ${r.shards_touched.map((s) => badge("vitess", s)).join(" ")}</p>
@@ -578,7 +586,32 @@ async function runLab(what, btn) {
         { l: "with index", v: r.with_index.avg_ms, good: true }]) +
         `<p class="big-win"><b class="ok">${r.speedup}× faster</b> · ${fmt(r.with_index.rows_in_shard)} rows in shard -80 · index built in ${fmt(r.index_build_ms)} ms</p>
         <p class="muted">EXPLAIN without: ${ex(r.without_index.explain)}<br>EXPLAIN with: ${ex(r.with_index.explain)}</p>
-        <pre>${esc(r.ddl)}</pre>`;
+        <pre>${esc(r.ddl)}</pre>${analyze("EXPLAIN ANALYZE with the index", r.with_index)}`;
+    } else if (what === "search") {
+      const r = await api("/lab/search-benchmark?runs=3", { method: "POST" });
+      const p = r.prefix, f = r.fulltext;
+      $("#lab-search .out").innerHTML = `<p><b>1. Title prefix</b> <code>video_name LIKE 'Recipe%'</code></p>` +
+        bars([{ l: "no index (full scan)", v: p.without_index.avg_ms },
+              { l: "idx_videos_name", v: p.with_index.avg_ms, good: true }]) +
+        `<p class="big-win"><b class="ok">${p.speedup}× faster</b> · EXPLAIN type ${esc(p.without_index.explain.type)} → ${esc(p.with_index.explain.type)} · index built in ${fmt(p.index_build_ms)} ms</p>
+        <p><b>2. Word search</b> (${r.terms.length} words)</p>` +
+        bars([{ l: "LIKE '%word%' (scan)", v: f.like_scan.avg_ms },
+              { l: "FULLTEXT MATCH", v: f.fulltext_index.avg_ms, good: true }]) +
+        `<p class="big-win"><b class="ok">${f.speedup}× faster</b> · ${fmt(f.fulltext_index.rows_in_shard)} videos in shard -80</p>
+        ${analyze("EXPLAIN ANALYZE prefix, no index", p.without_index)}${analyze("EXPLAIN ANALYZE prefix, with index", p.with_index)}
+        ${analyze("EXPLAIN ANALYZE LIKE scan", f.like_scan)}${analyze("EXPLAIN ANALYZE FULLTEXT", f.fulltext_index)}`;
+    } else if (what === "viral") {
+      const r = await api("/lab/viral-simulation?views=2000&comments=200", { method: "POST" });
+      const v = r.views, maxRows = Math.max(...r.comments.partitions.map((x) => x.rows), 1);
+      $("#lab-viral .out").innerHTML = `<p><b>${esc(r.video.video_name)}</b> (id ${r.video.video_id}) lives on Vitess shard ${badge("vitess", r.video.vitess_shard)}; the other shard received nothing.</p>
+        <table>
+          <tr><td>${badge("redis", "Redis")} views absorbed</td><td class="num">${fmt(v.sent)} in ${fmt(v.elapsed_ms)} ms (${fmt(v.views_per_second)}/s)</td></tr>
+          <tr><td>${badge("vitess", "MySQL")} UPDATEs for these views</td><td class="num ok">${v.mysql_writes} instead of ${fmt(v.mysql_writes_without_redis)}</td></tr>
+          <tr><td>MySQL view_cnt before → during → after flush</td><td class="num">${fmt(v.mysql_view_cnt_before)} → ${fmt(v.mysql_view_cnt_during_burst)} → ${fmt(v.mysql_view_cnt_after_flush)}</td></tr>
+          <tr><td>${badge("vitess", "MySQL")} reads for ${r.page_reads.page_loads} page loads</td><td class="num ok">${r.page_reads.mysql_reads}</td></tr>
+        </table>
+        <p><b>${badge("cassandra", "Cassandra")} ${fmt(r.comments.sent)} comments in ${fmt(r.comments.elapsed_ms)} ms</b>, partition key <code>${esc(r.comments.partition_key)}</code>:</p>` +
+        bars(r.comments.partitions.map((x) => ({ l: x.partition, v: x.rows, good: true })), "rows");
     } else if (what === "cache") {
       const r = await api("/lab/cache-benchmark?videos=50", { method: "POST" });
       $("#lab-cache .out").innerHTML = bars([

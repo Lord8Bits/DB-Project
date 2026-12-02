@@ -25,8 +25,8 @@ CREATE TABLE IF NOT EXISTS videos (
     description TEXT,
     vid_length INT UNSIGNED NOT NULL,
     thumbnail VARCHAR(2048),
-    view_cnt BIGINT UNSIGNED NOT NULL DEFAULT 0, -- redis writes this back every 5s
-    like_cnt BIGINT UNSIGNED NOT NULL DEFAULT 0, -- same thing for the likes
+    view_cnt BIGINT UNSIGNED NOT NULL DEFAULT 0, -- changeed by redis 
+    like_cnt BIGINT UNSIGNED NOT NULL DEFAULT 0, -- changeed by redis 
     upload_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (video_id),
     CONSTRAINT chk_videos_length CHECK (vid_length > 0),
@@ -79,6 +79,11 @@ CREATE INDEX idx_videos_channel_date ON videos (channel_id, upload_date);
 
 --  browse by category: WHERE category_id = ? ORDER BY upload_date DESC
 CREATE INDEX idx_videos_category_date ON videos (category_id, upload_date);
+
+--  search as you type: WHERE video_name LIKE 'Recipe%' ORDER BY video_name
+--  (the FULLTEXT ft_videos_search above is for words anywhere in the text)
+--  this is the index we drop and create again in the search benchmark
+CREATE INDEX idx_videos_name ON videos (video_name);
 
 --  trending: ORDER BY view_cnt DESC LIMIT n (on every shard)
 CREATE INDEX idx_videos_views ON videos (view_cnt);

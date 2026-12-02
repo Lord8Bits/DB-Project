@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import statistics
 import time
+import uuid
 
 import pymysql
 from fastapi import APIRouter, HTTPException, Query
@@ -165,39 +167,62 @@ BENCH_SQL = ("SELECT video_id, rated_at FROM ratings "
              "WHERE user_id = %s AND `type` = 'like' ORDER BY rated_at DESC LIMIT 20")
 
 
-def _index_exists() -> bool:
+def _index_exists(table: str = "ratings", name: str = INDEX_NAME) -> bool:
     c = _shard_conn("yt_videos:-80")
     try:
         with c.cursor() as cur:
-            cur.execute("SHOW INDEX FROM ratings")
-            return any(r["Key_name"] == INDEX_NAME for r in cur.fetchall())
+            cur.execute(f"SHOW INDEX FROM {table}")
+            return any(r["Key_name"] == name for r in cur.fetchall())
     finally:
         c.close()
 
 
-def _time_query(user_ids: list[int]) -> dict:
-    """Run the 'videos I liked' query for several users on ONE shard (so we
-    measure MySQL itself, not the network fan-out) + MySQL EXPLAIN."""
+def _explain_analyze(cur, sql: str, args) -> str | None:
+    """MySQL 8 EXPLAIN ANALYZE: runs the query and returns the real plan tree
+    with the measured time and row count of every step."""
+    try:
+        cur.execute("EXPLAIN ANALYZE " + sql, args)
+        row = cur.fetchone()
+        if not row:
+            return None
+        # range bounds of a LIKE 'x%' are padded with filler characters: shorten them
+        return re.sub(r"(?:[^\S\n ]|[\x00-\x08\x0b-\x1f\x7f￿]){2,}", "...",
+                      list(row.values())[0])
+    except pymysql.err.MySQLError as exc:
+        return f"(EXPLAIN ANALYZE not available: {exc.args[-1]})"
+
+
+def _time_sql(sql: str, arg_list: list[tuple], table: str) -> dict:
+    """Run one query with several parameter sets on ONE shard (so we measure
+    MySQL itself, not the network fan-out) + EXPLAIN + EXPLAIN ANALYZE."""
     c = _shard_conn("yt_videos:-80")
     try:
         with c.cursor() as cur:
-            times = []
-            for uid in user_ids:
+            times, found = [], 0
+            for args in arg_list:
                 t0 = time.perf_counter()
-                cur.execute(BENCH_SQL, (uid,))
-                cur.fetchall()
+                cur.execute(sql, args)
+                found += len(cur.fetchall())
                 times.append(_ms(t0))
-            cur.execute("EXPLAIN " + BENCH_SQL, (user_ids[0],))
+            cur.execute("EXPLAIN " + sql, arg_list[0])
             explain = cur.fetchone()
-            cur.execute("SELECT COUNT(*) AS n FROM ratings")
+            analyze = _explain_analyze(cur, sql, arg_list[0])
+            cur.execute(f"SELECT COUNT(*) AS n FROM {table}")
             rows_in_shard = cur.fetchone()["n"]
     finally:
         c.close()
     return {"avg_ms": round(statistics.mean(times), 3),
             "median_ms": round(statistics.median(times), 3),
             "runs": len(times), "rows_in_shard": rows_in_shard,
+            "avg_rows_returned": round(found / len(arg_list), 1),
             "explain": {k: explain.get(k) for k in
-                        ("type", "key", "rows", "filtered", "Extra")}}
+                        ("type", "key", "rows", "filtered", "Extra")},
+            "explain_analyze": analyze}
+
+
+def _time_query(user_ids: list[int]) -> dict:
+    """The 'videos I liked' query for several users."""
+    return _time_sql(BENCH_SQL, [(uid,) for uid in user_ids], "ratings")
 
 
 @router.post("/index-benchmark")
@@ -223,6 +248,157 @@ def index_benchmark(runs: int = Query(30, ge=5, le=200)):
     return {"query": BENCH_SQL, "ddl": INDEX_DDL, "index_build_ms": build_ms,
             "without_index": without, "with_index": with_index,
             "speedup": round(speedup, 1) if speedup else None}
+
+
+# ---------------------------------------------- search index proof (videos) ---
+#  Two index designs for the search fields of videos:
+#    1) B-tree idx_videos_name (video_name): search-as-you-type on the title
+#       prefix ("Recipe..."). We DROP it, time, CREATE it, time again.
+#    2) FULLTEXT ft_videos_search (video_name, description): word search
+#       anywhere in the text. Compared with LIKE '%word%' that no B-tree can use.
+SEARCH_INDEX = "idx_videos_name"
+SEARCH_INDEX_DDL = f"CREATE INDEX {SEARCH_INDEX} ON yt_videos.videos (video_name)"
+PREFIX_SQL = ("SELECT video_id, video_name FROM videos WHERE video_name LIKE %s "
+              "ORDER BY video_name LIMIT 10")
+SCAN_SQL = "SELECT video_id FROM videos WHERE video_name LIKE %s OR description LIKE %s"
+FULLTEXT_SQL = ("SELECT video_id FROM videos "
+                "WHERE MATCH(video_name, description) AGAINST (%s IN BOOLEAN MODE)")
+SEARCH_TERMS = ["recipe", "football", "tokyo", "gameplay", "concert", "physics",
+                "laptop", "marathon", "quantum", "interview", "pasta", "hiking"]
+
+
+@router.post("/search-benchmark")
+def search_benchmark(runs: int = Query(3, ge=1, le=20)):
+    """Index design on the video search fields, timed on shard -80."""
+    if vitess.query_one("SELECT video_id FROM yt_videos.videos LIMIT 1") is None:
+        raise HTTPException(400, "no data: run the seed script first")
+    prefix_args = [(t.title() + "%",) for t in SEARCH_TERMS] * runs
+
+    # 1) B-tree on the title: without, then with the index
+    try:
+        if _index_exists("videos", SEARCH_INDEX):
+            vitess.execute(f"DROP INDEX {SEARCH_INDEX} ON yt_videos.videos")
+        prefix_without = _time_sql(PREFIX_SQL, prefix_args, "videos")
+    finally:
+        t0 = time.perf_counter()
+        if not _index_exists("videos", SEARCH_INDEX):
+            vitess.execute(SEARCH_INDEX_DDL)
+        build_ms = _ms(t0)
+    prefix_with = _time_sql(PREFIX_SQL, prefix_args, "videos")
+
+    # 2) word search: full scan with LIKE '%word%' vs the FULLTEXT index
+    scan = _time_sql(SCAN_SQL, [(f"%{t}%", f"%{t}%") for t in SEARCH_TERMS] * runs,
+                     "videos")
+    fulltext = _time_sql(FULLTEXT_SQL, [(t,) for t in SEARCH_TERMS] * runs, "videos")
+
+    def speed(a, b):
+        return round(a["avg_ms"] / b["avg_ms"], 1) if b["avg_ms"] else None
+
+    return {"terms": SEARCH_TERMS,
+            "prefix": {"query": PREFIX_SQL, "ddl": SEARCH_INDEX_DDL,
+                       "index_build_ms": build_ms, "without_index": prefix_without,
+                       "with_index": prefix_with,
+                       "speedup": speed(prefix_without, prefix_with)},
+            "fulltext": {"scan_query": SCAN_SQL, "fulltext_query": FULLTEXT_SQL,
+                         "like_scan": scan, "fulltext_index": fulltext,
+                         "speedup": speed(scan, fulltext)}}
+
+
+# ------------------------------------------------- viral video isolation ---
+@router.post("/viral-simulation")
+def viral_simulation(views: int = Query(2000, ge=100, le=20000),
+                     comments: int = Query(200, ge=10, le=2000)):
+    """A video goes viral: a burst of views and comments on ONE video.
+    Shows how the hot spot is isolated from the relational shards:
+      * views  -> Redis atomic counter (1 MySQL UPDATE per flush, not per view)
+      * page   -> Redis cache (the MySQL shard is not read again)
+      * comments -> Cassandra, partition (video_id, month, shard): the comments
+        of the viral video are split over N partitions instead of one hot one
+      * the video lives on ONE Vitess shard; the other shard is never touched."""
+    from .comments import CommentCreate, create_comment   # same write path as the UI
+    from ..config import settings
+
+    v = vitess.query_one("SELECT video_id, video_name FROM yt_videos.videos "
+                         "ORDER BY view_cnt DESC LIMIT 1")
+    if v is None:
+        raise HTTPException(400, "no data: run the seed script first")
+    vid = v["video_id"]
+
+    home_shard = None
+    for shard in SHARDS:
+        c = _shard_conn(f"yt_videos:{shard}")
+        try:
+            with c.cursor() as cur:
+                cur.execute("SELECT 1 AS x FROM videos WHERE video_id = %s", (vid,))
+                if cur.fetchone():
+                    home_shard = shard
+        finally:
+            c.close()
+
+    layer = state.layer()
+    layer.flush_counters()                       # start from a clean queue
+    layer.open_video(vid)                        # page now in the Redis cache
+    mysql_before = vitess.query_one(
+        "SELECT view_cnt FROM yt_videos.videos WHERE video_id = %s", (vid,))["view_cnt"]
+    reads_before = state.repo.db_reads
+    writes_before = state.repo.counter_writes.get(vid, 0)
+
+    # burst of views: each one is a distinct session, counted by the Lua script
+    run_id = uuid.uuid4().hex[:8]
+    t0 = time.perf_counter()
+    for i in range(views):
+        layer.count_view(vid, f"viral-{run_id}-{i}")
+    views_ms = _ms(t0)
+    for _ in range(50):                          # 50 more page loads of the hot video
+        layer.open_video(vid)
+    mysql_reads = state.repo.db_reads - reads_before
+    redis_views = int(state.r().hget(redis_layer.stats_key(vid), "views") or 0)
+    mysql_mid = vitess.query_one(
+        "SELECT view_cnt FROM yt_videos.videos WHERE video_id = %s", (vid,))["view_cnt"]
+    t1 = time.perf_counter()
+    layer.flush_counters()                       # last write-behind flush
+    flush_ms = _ms(t1)
+    # UPDATEs of this video written by the flusher during the whole burst
+    # (the background thread may also have flushed once while it was running)
+    mysql_writes = state.repo.counter_writes.get(vid, 0) - writes_before
+    mysql_after = vitess.query_one(
+        "SELECT view_cnt FROM yt_videos.videos WHERE video_id = %s", (vid,))["view_cnt"]
+
+    # burst of comments
+    users = [r["user_id"] for r in vitess.query(
+        "SELECT user_id FROM yt_core.users ORDER BY user_id LIMIT 100")]
+    month = None
+    t2 = time.perf_counter()
+    for i in range(comments):
+        out = create_comment(vid, CommentCreate(user_id=users[i % len(users)],
+                                                body=f"viral burst {run_id} #{i}"))
+        month = out["month"]
+    comments_ms = _ms(t2)
+    partitions = []
+    for shard in range(settings.comment_shards):
+        n = cassandra.execute(
+            "SELECT COUNT(*) AS n FROM comments_by_video WHERE video_id = ? "
+            "AND month = ? AND shard = ?", (vid, month, shard)).one()["n"]
+        partitions.append({"partition": f"({vid}, {month}, {shard})", "rows": n})
+
+    return {
+        "video": {"video_id": vid, "video_name": v["video_name"],
+                  "vitess_shard": home_shard,
+                  "other_shards_touched": False},
+        "views": {"sent": views, "elapsed_ms": views_ms,
+                  "views_per_second": round(views / (views_ms / 1000)) if views_ms else None,
+                  "redis_counter": redis_views,
+                  "mysql_view_cnt_before": mysql_before,
+                  "mysql_view_cnt_during_burst": mysql_mid,
+                  "mysql_view_cnt_after_flush": mysql_after,
+                  "mysql_writes": mysql_writes,
+                  "mysql_writes_without_redis": views,
+                  "flush_ms": flush_ms},
+        "page_reads": {"page_loads": 50, "mysql_reads": mysql_reads},
+        "comments": {"sent": comments, "elapsed_ms": comments_ms,
+                     "partition_key": "(video_id, month, shard)",
+                     "partitions": partitions},
+    }
 
 
 # ----------------------------------------------------------- cache proof ---

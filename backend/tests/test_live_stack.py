@@ -180,6 +180,28 @@ def test_index_benchmark(c):
     assert r["speedup"] > 1
 
 
+def test_search_benchmark(c):
+    r = c.post("/lab/search-benchmark?runs=1").json()
+    p, f = r["prefix"], r["fulltext"]
+    assert p["without_index"]["explain"]["key"] in (None, "PRIMARY")
+    assert p["with_index"]["explain"]["key"] == "idx_videos_name"
+    assert f["fulltext_index"]["explain"]["type"] == "fulltext"
+    assert f["like_scan"]["explain"]["type"] == "ALL"
+    assert p["speedup"] > 1 and f["speedup"] > 1
+
+
+def test_viral_simulation(c):
+    r = c.post("/lab/viral-simulation?views=300&comments=40").json()
+    v = r["views"]
+    assert r["video"]["vitess_shard"] in ("-80", "80-")
+    assert 1 <= v["mysql_writes"] <= 3   # 1 per flush, not 1 per view
+    assert v["mysql_view_cnt_after_flush"] >= v["mysql_view_cnt_before"] + 300
+    assert r["page_reads"]["mysql_reads"] == 0
+    parts = r["comments"]["partitions"]
+    assert sum(p["rows"] for p in parts) >= 40
+    assert sum(1 for p in parts if p["rows"]) > 1   # spread, not one hot partition
+
+
 def test_cache_benchmark(c):
     r = c.post("/lab/cache-benchmark?videos=20").json()
     assert r["c_cache_hit"]["db_reads"] == 0

@@ -103,6 +103,8 @@ CHANGES.md                  every change made while unifying the modules
 | ACID + foreign keys | Lab → *Integrity & ACID* | FK violation, CHECK violation and a rolled-back transaction, live |
 | NoSQL, high-velocity data | Watch page comments / replies / comment likes; History page | Cassandra partitions per (video, month, shard); counters; LWT |
 | Query optimization | Lab → *Index benchmark*, *Cache benchmark* | EXPLAIN `ALL` vs `ref`, timing with/without index; cache hit vs Vitess |
+| Index on video search fields | Lab → *Search index benchmark* | title prefix with/without `idx_videos_name`, `LIKE '%word%'` scan vs `FULLTEXT`, `EXPLAIN ANALYZE` plans |
+| Isolating a viral video | Lab → *Viral video isolation* | 2,000 views → 1 MySQL UPDATE (Redis), 0 MySQL reads (cache), 200 comments spread over 4 Cassandra partitions, 1 Vitess shard |
 | Sharding (our slides) | Lab → *Vitess query routing*, *Shard distribution* | `VEXPLAIN QUERIES` shows 1 shard vs scatter; rows per shard |
 | Caching layer | Home (“Redis HIT” badge), watch page badges, Lab → *Redis inspector* | cache-aside, TTL, counters, write-behind flush |
 

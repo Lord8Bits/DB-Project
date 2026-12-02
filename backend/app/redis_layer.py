@@ -299,12 +299,17 @@ class VideoRedis:
         """Copy the totals of every changed video into MySQL.
         Returns the number of videos written."""
         flushed = 0
-        while True:
+        # Only the videos that are dirty NOW: a viral video keeps being re-added
+        # while we flush, and without this bound one pass would pop and write
+        # it again and again (one UPDATE per few views instead of one per pass).
+        remaining = self.r.scard(DIRTY_KEY)
+        while remaining > 0:
             # SPOP removes AND returns up to batch_size members atomically,
             # so two flushers can never take the same video.
-            ids = self.r.spop(DIRTY_KEY, batch_size)
+            ids = self.r.spop(DIRTY_KEY, min(batch_size, remaining))
             if not ids:
                 break
+            remaining -= len(ids)
 
             pipe = self.r.pipeline(transaction=False)
             for vid in ids:
