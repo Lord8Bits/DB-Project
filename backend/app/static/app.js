@@ -1,4 +1,4 @@
-// DBTube – single-page UI for the data-layer demo. No framework, no build.
+// OURTUBE – single-page UI for the data-layer demo. No framework, no build.
 // Every screen shows which database answered (Vitess / Redis / Cassandra).
 "use strict";
 
@@ -164,12 +164,24 @@ async function loadUsers() {
   const paint = () => { const o = sel.selectedOptions[0]; $("#me-avatar").outerHTML =
     avatar(o?.dataset.name || o?.textContent || "?", "sm").replace("<span ", '<span id="me-avatar" '); };
   paint();
-  sel.onchange = () => { currentUser = Number(sel.value); store.set("userId", currentUser); paint(); route(); };
+  await refreshChannelLink();
+  sel.onchange = async () => { currentUser = Number(sel.value); store.set("userId", currentUser); paint();
+    await refreshChannelLink(); route(); };
+}
+
+// "Create channel" is offered only to a user who owns no channel yet
+async function refreshChannelLink() {
+  const link = $('.sidebar [data-nav="new-channel"]');
+  let has = true;
+  try { has = currentUser ? (await api(`/users/${currentUser}`)).channels.length > 0 : true; } catch { /* keep hidden */ }
+  link.hidden = has;
+  return has;
 }
 
 // --------------------------------------------------------------- router ---
 const routes = [
-  [/^#?\/?$/, home],
+  [/^#?\/?$/, () => home()],
+  [/^#\/category\/(\d+)$/, (id) => home(Number(id))],
   [/^#\/search\/(.+)$/, (q) => search(decodeURIComponent(q))],
   [/^#\/watch\/(\d+)$/, (id) => watch(Number(id))],
   [/^#\/channel\/(\d+)$/, (id) => channel(Number(id))],
@@ -178,6 +190,7 @@ const routes = [
   [/^#\/liked$/, liked],
   [/^#\/me$/, me],
   [/^#\/upload$/, upload],
+  [/^#\/new-channel$/, newChannel],
   [/^#\/lab$/, lab],
 ];
 let playbackTimer = null;
@@ -212,13 +225,29 @@ $("#search-form").addEventListener("submit", (e) => {
 });
 
 // ---------------------------------------------------------------- pages ---
-async function home() {
-  const d = await api("/videos/trending?limit=24");
-  view.innerHTML = `<div class="page-head"><h1>Trending</h1>
-      ${badge(d.source === "cache" ? "hit" : "miss", d.source === "cache" ? "Redis HIT" : "Vitess scatter query (cache MISS)")}
-      ${badge("", d.elapsed_ms + " ms")}
-      <p class="sub">List cached 30 s in Redis (<code>cache:trending:24</code>) – reload to see the hit.</p></div>
-    <div class="grid">${d.videos.map(videoCard).join("")}</div>`;
+let categoryList = null;
+async function home(catId = null) {
+  const [cats, d] = await Promise.all([
+    categoryList ?? api("/categories").then((c) => (categoryList = c)),
+    catId ? api(`/videos/by-category/${catId}?limit=24`) : api("/videos/trending?limit=24"),
+  ]);
+  const cat = cats.find((c) => c.category_id === catId);
+  const chips = `<div class="chips" role="tablist" aria-label="Categories">
+      <a class="chip ${catId ? "" : "on"}" href="#/" role="tab" aria-selected="${!catId}">All</a>
+      ${cats.map((c) => `<a class="chip ${c.category_id === catId ? "on" : ""}" href="#/category/${c.category_id}" role="tab"
+        aria-selected="${c.category_id === catId}">${esc(c.category_name)}</a>`).join("")}</div>`;
+  const head = catId
+    ? `<div class="page-head"><h1>${esc(cat?.category_name ?? "Category")}</h1>
+        ${badge("vitess", "scatter query · idx_videos_category_date on each shard")} ${badge("", d.elapsed_ms + " ms")}
+        <p class="sub">Newest videos first: <code>WHERE category_id = ${catId} ORDER BY upload_date DESC</code>.</p></div>`
+    : `<div class="page-head"><h1>Trending</h1>
+        ${badge(d.source === "cache" ? "hit" : "miss", d.source === "cache" ? "Redis HIT" : "Vitess scatter query (cache MISS)")}
+        ${badge("", d.elapsed_ms + " ms")}
+        <p class="sub">List cached 30 s in Redis (<code>cache:trending:24</code>) – reload to see the hit.</p></div>`;
+  view.innerHTML = chips + head + (d.videos.length
+    ? `<div class="grid">${d.videos.map(videoCard).join("")}</div>`
+    : empty("grid", "No videos in this category yet."));
+  view.querySelector(".chip.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 async function search(q) {
@@ -251,7 +280,6 @@ async function watch(id) {
         <span class="badge plain">${icon("chart")}<span id="views">${fmt(v.views)} views</span></span>
         <div class="pill-group">
           <button id="like-btn" class="${v.liked ? "on" : ""}" title="Like">${icon("thumb")}<span id="likes">${fmt(v.likes)}</span></button>
-          <button id="edit-btn" title="UPDATE in Vitess + cache invalidation">${icon("edit")}Edit</button>
         </div>
       </div>
       <div class="row" style="margin-top:12px">
@@ -313,14 +341,6 @@ async function watch(id) {
     } catch (e) { toast(e.message, true); } finally { btn.disabled = false; }
   };
 
-  $("#edit-btn").onclick = async () => {
-    const name = prompt("New title (UPDATE yt_videos.videos + DEL cache key):", m.video_name);
-    if (!name) return;
-    try { await api(`/videos/${id}`, { method: "PATCH", body: { video_name: name } });
-      toast("Updated in Vitess, Redis cache invalidated"); route(); }
-    catch (e) { toast(e.message, true); }
-  };
-
   // simulated playback -> qualified view after 5 s
   let t = 0;
   playbackTimer = setInterval(async () => {
@@ -357,6 +377,9 @@ function commentHtml(c, i, small = false) {
       <button data-act="unlike" title="Remove like">${icon("thumb", "flip")}</button>
       <button data-act="replies">Replies</button><button data-act="reply">${icon("reply")}Reply</button>
       ${c.user_id === currentUser ? `<button data-act="delete" title="Delete">${icon("trash")}</button>` : ""}</div>
+    <form class="reply-box" hidden><textarea placeholder="Reply as user #${currentUser ?? "?"}" maxlength="2000"></textarea>
+      <div class="row"><button type="button" class="ghost" data-act="cancel-reply">Cancel</button>
+      <button type="submit" class="primary">Reply</button></div></form>
     <div class="replies" hidden></div>`}</div></div>`;
 }
 
@@ -380,9 +403,9 @@ async function loadComments(videoId) {
         } else if (act === "replies") {
           await showReplies(el, cid);
         } else if (act === "reply") {
-          const body = prompt("Reply:"); if (!body) return;
-          await api(`/comments/${cid}/replies`, { method: "POST", body: { user_id: currentUser, body } });
-          await showReplies(el, cid);
+          const form = el.querySelector(".reply-box");
+          form.hidden = !form.hidden;
+          if (!form.hidden) form.querySelector("textarea").focus();
         } else if (act === "delete") {
           if (!confirm("Delete this comment, its replies and likes?")) return;
           await api(`/comments/${cid}`, { method: "DELETE" });
@@ -390,6 +413,21 @@ async function loadComments(videoId) {
           setTimeout(() => el.remove(), 300);
         }
       } catch (err) { toast(err.message, true); }
+    };
+    const form = el.querySelector(".reply-box");
+    const ta = form.querySelector("textarea");
+    form.querySelector('[data-act="cancel-reply"]').onclick = () => { ta.value = ""; form.hidden = true; };
+    ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) form.requestSubmit(); };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const body = ta.value.trim(); if (!body) return;
+      const b = form.querySelector('[type="submit"]'); b.disabled = true; b.classList.add("busy");
+      try {
+        await api(`/comments/${cid}/replies`, { method: "POST", body: { user_id: currentUser, body } });
+        ta.value = ""; form.hidden = true;
+        await showReplies(el, cid);
+        toast("Reply written to Cassandra");
+      } catch (err) { toast(err.message, true); } finally { b.disabled = false; b.classList.remove("busy"); }
     };
   });
 }
@@ -452,7 +490,8 @@ async function me() {
       <p class="muted" style="margin:4px 0 0">${esc(u.email)} · ${esc(u.country)} · joined ${esc(u.join_date)}</p></div></div>
     <h2>My channels</h2>${u.channels.length ? `<div class="tags">${u.channels.map((c) =>
       `<a class="tag" href="#/channel/${c.channel_id}">${esc(c.channel_name)} · ${fmt(c.subscribe_cnt)} subs</a>`).join("")}</div>`
-      : `<p class="muted">This user owns no channel (pick another user to upload).</p>`}
+      : `<p class="muted">This user owns no channel yet.</p>
+    <a class="btn primary" href="#/new-channel" style="margin-top:4px">${icon("tv")}Create a channel</a>`}
     <h2>Subscriptions (${u.subscriptions.length})</h2>
     ${u.subscriptions.length ? `<div class="panel table-wrap" style="padding:6px 8px"><table><tr><th>Channel</th><th class="num">Subscribers</th><th>Since</th></tr>
     ${u.subscriptions.map((s) => `<tr><td><a class="cell-ch" href="#/channel/${s.channel_id}">${avatar(s.channel_name, "sm")}${esc(s.channel_name)}</a></td>
@@ -464,7 +503,8 @@ async function upload() {
   const [u, cats] = await Promise.all([api(`/users/${currentUser}`), api("/categories")]);
   if (!u.channels.length) {
     view.innerHTML = `<div class="page-head"><h1>Upload</h1></div>
-      ${empty("upload", `User #${currentUser} owns no channel. Pick another user in the top-right menu.`)}`;
+      ${empty("upload", `User #${currentUser} owns no channel yet.`)}
+      <p style="text-align:center"><a class="btn primary" href="#/new-channel">${icon("tv")}Create a channel</a></p>`;
     return;
   }
   view.innerHTML = `<div class="page-head"><h1>Upload a video</h1>${badge("vitess", "sharded INSERT")}
@@ -492,6 +532,40 @@ async function upload() {
         vid_length: Number(f.get("vid_length")),
         tags: String(f.get("tags") || "").split(",").map((s) => s.trim()).filter(Boolean) } });
       toast("Video " + r.video_id + " created"); location.hash = "#/watch/" + r.video_id;
+    } catch (err) { toast(err.message, true); } finally { b.disabled = false; b.classList.remove("busy"); }
+  };
+}
+
+async function newChannel() {
+  const u = await api(`/users/${currentUser}`);
+  if (u.channels.length) {
+    const c = u.channels[0];
+    view.innerHTML = `<div class="page-head"><h1>Create a channel</h1></div>
+      ${empty("tv", `@${esc(u.username)} already owns the channel “${esc(c.channel_name)}”. One channel per account.`)}
+      <p style="text-align:center"><a class="btn primary" href="#/channel/${c.channel_id}">${icon("tv")}Go to my channel</a></p>`;
+    return;
+  }
+  view.innerHTML = `<div class="page-head"><h1>Create a channel</h1>${badge("vitess", "INSERT yt_core.channels")}
+      <p class="sub">Unsharded keyspace: the <code>FOREIGN KEY</code> on <code>user_id</code> guarantees the owner exists.
+      Owner: <b>@${esc(u.username)}</b> (user #${u.user_id}).</p></div>
+    <div class="panel" style="max-width:680px;margin-top:16px"><form id="new-ch" class="form">
+      <div class="two">
+        <label>Channel name <input name="channel_name" required maxlength="100" placeholder="My channel"></label>
+        <label>Country <input name="country" required maxlength="2" minlength="2" pattern="[A-Za-z]{2}"
+          value="${esc(u.country || "")}" placeholder="MA"><span class="hint">2-letter code</span></label>
+      </div>
+      <label>Description <textarea name="description" maxlength="1000" placeholder="What is this channel about?"></textarea></label>
+      <div><button class="primary" id="ch-btn">${icon("tv")}Create channel</button></div></form></div>`;
+  $("#new-ch").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target); const b = $("#ch-btn"); b.disabled = true; b.classList.add("busy");
+    try {
+      const r = await api("/channels", { method: "POST", body: {
+        user_id: currentUser, channel_name: f.get("channel_name"),
+        description: f.get("description"), country: String(f.get("country")).toUpperCase() } });
+      toast(`Channel “${r.channel_name}” created (id ${r.channel_id})`);
+      await refreshChannelLink();
+      location.hash = "#/channel/" + r.channel_id;
     } catch (err) { toast(err.message, true); } finally { b.disabled = false; b.classList.remove("busy"); }
   };
 }

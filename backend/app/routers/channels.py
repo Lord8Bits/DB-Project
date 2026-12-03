@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pymysql
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import vitess
 
@@ -14,11 +14,42 @@ class SubscribeBody(BaseModel):
     user_id: int
 
 
+class ChannelCreate(BaseModel):
+    user_id: int
+    channel_name: str = Field(min_length=1, max_length=100)
+    description: str = Field("", max_length=1000)
+    country: str = Field(pattern=r"^[A-Za-z]{2}$")
+
+
 @router.get("/channels")
 def list_channels(limit: int = Query(30, ge=1, le=200)):
     return vitess.query(
         "SELECT channel_id, channel_name, subscribe_cnt, video_cnt, total_view_cnt "
         "FROM yt_core.channels ORDER BY subscribe_cnt DESC LIMIT %s", (limit,))
+
+
+@router.post("/channels", status_code=201)
+def create_channel(body: ChannelCreate):
+    """INSERT into the unsharded yt_core.channels, only if the user owns no
+    channel yet. The FOREIGN KEY on user_id rejects an unknown owner
+    (MySQL error 1452 -> HTTP 409)."""
+    try:
+        with vitess.transaction() as cur:
+            # one channel per account: lock the owner's channel rows, then check
+            cur.execute("SELECT channel_id FROM yt_core.channels WHERE user_id = %s FOR UPDATE",
+                        (body.user_id,))
+            if cur.fetchone() is not None:
+                raise HTTPException(409, "this user already owns a channel")
+            cur.execute("INSERT INTO yt_core.channels (user_id, channel_name, description, country) "
+                        "VALUES (%s, %s, %s, %s)",
+                        (body.user_id, body.channel_name.strip(), body.description.strip() or None,
+                         body.country.upper()))
+            channel_id = cur.lastrowid
+    except pymysql.err.IntegrityError as exc:
+        if exc.args[0] == 1452:
+            raise HTTPException(409, f"foreign key violation: {exc.args[1]}") from exc
+        raise
+    return {"channel_id": channel_id, "channel_name": body.channel_name.strip()}
 
 
 @router.get("/channels/{channel_id}")

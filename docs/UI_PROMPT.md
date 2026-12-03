@@ -1,4 +1,4 @@
-# Prompt used to generate the DBTube web UI
+# Prompt used to generate the OURTUBE web UI
 
 > The project guide allows AI for the UI. This is the full prompt that describes the
 > front end (`backend/app/static/index.html`, `style.css`, `app.js`). Paste it as-is
@@ -9,7 +9,7 @@
 ## The prompt
 
 You are a senior front-end engineer and product designer. Build the complete web UI
-for **DBTube**, a YouTube-style demo app whose real purpose is to *show off a
+for **OURTUBE**, a YouTube-style demo app whose real purpose is to *show off a
 polyglot database back end* (Vitess/MySQL, Redis, Cassandra) during a university
 presentation. The UI must look like a polished modern video platform, while every
 screen also shows, with small coloured badges, **which database answered and how
@@ -138,7 +138,7 @@ Typography:
   - frosted glass: `--bg-elev` with `backdrop-filter: saturate(180%) blur(16px)`, plus a
     bottom border;
   - **Left:** the brand. A 34×24 rounded "logo" with the accent gradient and a white
-    play triangle, then **DBTube** in 19px/800, then a small outlined pill
+    play triangle, then **OURTUBE** in 19px/800, then a small outlined pill
     "data-layer demo". On hover the logo rotates −8° and scales to 1.08 (spring).
   - **Centre:** the search form, max 620px. A search icon sits inside on the left;
     the input is a 999px pill on chip background (panel background + accent border on

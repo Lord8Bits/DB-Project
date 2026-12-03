@@ -1,4 +1,4 @@
-# DBTube – replicating YouTube's data layer
+# OURTUBE – replicating YouTube's data layer
 
 ENSIASD · First year · Database Systems project (Prof. S. El-Ateif), 2026-2027.
 
@@ -99,7 +99,7 @@ CHANGES.md                  every change made while unifying the modules
 
 | Guide requirement | Where in the UI | What happens |
 |---|---|---|
-| Complex SQL DML/DDL | Watch page: Subscribe, Like, Edit; Upload page; Lab → *Index benchmark* | Transactions in `yt_core`, upserts in sharded `ratings`, `DROP/CREATE INDEX` through VTGate |
+| Complex SQL DML/DDL | Watch page: Subscribe, Like; Create channel page; Upload page; Home category chips; Lab → *Index benchmark* | Transactions in `yt_core`, upserts in sharded `ratings`, `DROP/CREATE INDEX` through VTGate |
 | ACID + foreign keys | Lab → *Integrity & ACID* | FK violation, CHECK violation and a rolled-back transaction, live |
 | NoSQL, high-velocity data | Watch page comments / replies / comment likes; History page | Cassandra partitions per (video, month, shard); counters; LWT |
 | Query optimization | Lab → *Index benchmark*, *Cache benchmark* | EXPLAIN `ALL` vs `ref`, timing with/without index; cache hit vs Vitess |

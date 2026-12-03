@@ -50,7 +50,7 @@ async def lifespan(app: FastAPI):
     cassandra.close()
 
 
-app = FastAPI(title="YouTube Replica - Data Layer Demo", version="2.0.0",
+app = FastAPI(title="OURTUBE - Data Layer Demo", version="2.0.0",
               lifespan=lifespan)
 
 for router in (users.router, channels.router, videos.router,

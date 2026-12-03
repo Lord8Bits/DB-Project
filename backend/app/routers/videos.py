@@ -90,6 +90,19 @@ def search(q: str = Query(min_length=2), category_id: int | None = None,
     return {"elapsed_ms": _ms(t0), "videos": rows}
 
 
+@router.get("/videos/by-category/{category_id}")
+def by_category(category_id: int, limit: int = Query(24, ge=1, le=60)):
+    """Browse one category, newest first. No shard key -> scatter query, but
+    each shard answers from idx_videos_category_date (no sort, no full scan)."""
+    t0 = time.perf_counter()
+    rows = vitess.query(
+        "SELECT video_id, video_name, thumbnail, view_cnt, like_cnt, upload_date, "
+        "vid_length, channel_id FROM yt_videos.videos WHERE category_id = %s "
+        "ORDER BY upload_date DESC LIMIT %s", (category_id, limit))
+    _attach_channel_names(rows)
+    return {"elapsed_ms": _ms(t0), "videos": rows}
+
+
 @router.get("/videos/{video_id}")
 def open_video(video_id: int, user_id: int | None = None):
     """Watch page. Metadata through the Redis cache-aside (with stampede lock

@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ff2d55">
-  <title>DBTube – Data Layer Demo</title>
+  <title>OURTUBE – Data Layer Demo</title>
   <script>
     // apply the saved theme before the first paint (no flash)
     try { const t = JSON.parse(localStorage.getItem("theme")); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
   </script>
-  <link rel="stylesheet" href="/static/style.css?v=3">
+  <link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#/"><span class="logo"><i data-icon="play-fill"></i></span>DBTube <small>data-layer demo</small></a>
+    <a class="brand" href="#/"><span class="logo"><i data-icon="play-fill"></i></span>OURTUBE <small>data-layer demo</small></a>
     <form id="search-form" class="search" role="search">
       <i data-icon="search"></i>
       <input id="search-input" type="search" placeholder="Search videos" autocomplete="off" aria-label="Search videos">
@@ -38,6 +38,7 @@
       <a href="#/liked" data-nav="liked"><i data-icon="thumb"></i>Liked videos <small>Vitess</small></a>
       <a href="#/me" data-nav="me"><i data-icon="user"></i>My profile</a>
       <a href="#/upload" data-nav="upload"><i data-icon="upload"></i>Upload</a>
+      <a href="#/new-channel" data-nav="new-channel" hidden><i data-icon="tv"></i>Create channel</a>
       <div class="nav-label">Demo</div>
       <a href="#/lab" data-nav="lab"><i data-icon="flask"></i>Lab (proofs)</a>
       <div class="legend">
@@ -51,6 +52,6 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
-/* DBTube UI – design tokens, layout, components, motion. No framework. */
+/* OURTUBE UI – design tokens, layout, components, motion. No framework. */
+[hidden] { display: none !important; }
 
 /* ------------------------------------------------------------ tokens --- */
 :root {
@@ -96,6 +97,23 @@ button.on { background: var(--text); color: var(--bg); }
 button.ghost { background: transparent; }
 button.ghost:hover { background: var(--chip); }
 button.icon-btn { padding: 9px; }
+a.btn { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; border-radius: 999px; padding: 8px 16px;
+  line-height: 1.2; background: var(--chip); color: var(--text); text-decoration: none;
+  transition: filter .2s var(--ease), box-shadow .2s var(--ease), transform .15s var(--ease); }
+a.btn.primary { background: var(--accent-grad); color: var(--on-accent); box-shadow: 0 6px 16px -6px rgba(255, 45, 85, .55); }
+a.btn:hover { filter: brightness(1.06); }
+a.btn:active { transform: scale(.96); }
+
+/* category chips on the home page */
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 12px; margin-bottom: 8px;
+  scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent); mask-image: linear-gradient(90deg, #000 92%, transparent); }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; white-space: nowrap; background: var(--chip); color: var(--text); text-decoration: none;
+  border-radius: 10px; padding: 7px 14px; font-size: 13.5px; font-weight: 600;
+  transition: background-color .2s var(--ease), color .2s var(--ease), transform .15s var(--ease); }
+.chip:hover { background: var(--chip-hover); }
+.chip:active { transform: scale(.96); }
+.chip.on { background: var(--text); color: var(--bg); }
 button:disabled { opacity: .55; cursor: progress; transform: none; }
 button.busy::after { content: ""; width: 12px; height: 12px; border-radius: 50%;
   border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
@@ -285,6 +303,10 @@ a.tag:hover, .tag:hover { background: var(--chip-hover); transform: translateY(-
 .comment .actions button { padding: 5px 10px; font-size: 12.5px; background: transparent; }
 .comment .actions button:hover { background: var(--chip); }
 .comment .actions .ic { width: 16px; height: 16px; pointer-events: none; }
+.reply-box { margin-top: 8px; }
+.reply-box:not([hidden]) { animation: expand .3s var(--ease); }
+.reply-box textarea { width: 100%; min-height: 64px; }
+.reply-box .row { margin-top: 6px; justify-content: flex-end; gap: 6px; }
 .replies { margin-top: 6px; }
 .replies .comment { grid-template-columns: 28px 1fr; padding: 10px 0; }
 .replies .comment:first-child { border-top: 0; }
